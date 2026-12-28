@@ -34,7 +34,11 @@
 
 extern struct scr_mtimer_data scr_mt_data;
 
-static int fdt_parse_clock_frequency(const void *fdt, int nodeoff, unsigned long *freq)
+struct scr_mtimer_quirks {
+	bool is_aclint;
+};
+
+static int fdt_parse_clock_frequency(const void *fdt, int nodeoff, unsigned long *freq, const struct fdt_match *match)
 {
 	const fdt32_t *clocks_map, *val;
 	uint32_t clock_phandle;
@@ -42,11 +46,12 @@ static int fdt_parse_clock_frequency(const void *fdt, int nodeoff, unsigned long
 
 	clocks_map = fdt_getprop(fdt, nodeoff, "clocks", &len);
 	if (!clocks_map || len < 4) {
-		clock_offset = fdt_node_offset_by_compatible(fdt, -1, "syntacore,mtimer");
+		clock_offset = fdt_node_offset_by_compatible(fdt, -1, match->compatible);
 	} else {
 		clock_phandle = fdt32_to_cpu(*clocks_map);
 		clock_offset = fdt_node_offset_by_phandle(fdt, clock_phandle);
 	}
+
 	if (clock_offset < 0)
 		return clock_offset;
 
@@ -78,22 +83,59 @@ static int fdt_scr_cold_timer_init(const void *fdt, int nodeoff,
 	int rc;
 	uint64_t reg_addr, reg_size;
 	unsigned long clock_freq;
+	const struct scr_mtimer_quirks *quirks = match->data;
 
 	/** sanity check */
 	if (nodeoff < 0 || !fdt)
 		return SBI_EINVAL;
 
-	rc = fdt_get_node_addr_size(fdt, nodeoff, 0,
-				    &reg_addr, &reg_size);
-	if (rc < 0 || !reg_size)
-		return SBI_ENODEV;
+	scr_mt_data.is_aclint = quirks && quirks->is_aclint;
 
-	scr_mt_data.reg_base = reg_addr;
-	scr_mt_data.reg_size = reg_size;
-	scr_mt_data.mtime_addr = reg_addr + SCR_MTIMER_TIME_OFFSET;
-	scr_mt_data.mtime_size = SCR_MTIMER_TIME_SIZE;
-	scr_mt_data.mtimecmp_addr = reg_addr + SCR_MTIMER_TIMECMP_OFFSET;
-	scr_mt_data.mtimecmp_size = SCR_MTIMER_TIMECMP_SIZE;
+	if (scr_mt_data.is_aclint) {
+		rc = fdt_get_node_addr_size_by_name(fdt, nodeoff, "mtimecmp", &reg_addr, &reg_size);
+		if (rc)
+			return SBI_ENOENT;
+
+		scr_mt_data.mtimecmp_addr = reg_addr;
+		scr_mt_data.mtimecmp_size = reg_size;
+
+		rc = fdt_get_node_addr_size_by_name(fdt, nodeoff, "mtime", &reg_addr, &reg_size);
+		if (rc)
+			return SBI_ENOENT;
+
+		scr_mt_data.mtime_addr = reg_addr;
+		scr_mt_data.mtime_size = reg_size;
+
+		rc = fdt_get_node_addr_size_by_name(fdt, nodeoff, "mtimectrl", &reg_addr, &reg_size);
+		if (rc)
+			return SBI_ENOENT;
+
+		scr_mt_data.mtimectrl_addr = reg_addr;
+		scr_mt_data.mtimectrl_size = reg_size;
+
+		rc = fdt_get_node_addr_size_by_name(fdt, nodeoff, "mtimediv", &reg_addr, &reg_size);
+		if (rc)
+			return SBI_ENOENT;
+
+		scr_mt_data.mtimediv_addr = reg_addr;
+		scr_mt_data.mtimediv_size = reg_size;
+	} else {
+		rc = fdt_get_node_addr_size(fdt, nodeoff, 0, &reg_addr, &reg_size);
+		if (rc < 0 || !reg_size)
+			return SBI_ENODEV;
+
+		scr_mt_data.reg_base = reg_addr;
+		scr_mt_data.reg_size = reg_size;
+
+		scr_mt_data.mtime_addr = reg_addr + SCR_MTIMER_TIME_OFFSET;
+		scr_mt_data.mtime_size = SCR_MTIMER_TIME_SIZE;
+		scr_mt_data.mtimecmp_addr = reg_addr + SCR_MTIMER_TIMECMP_OFFSET;
+		scr_mt_data.mtimecmp_size = SCR_MTIMER_TIMECMP_SIZE;
+		scr_mt_data.mtimectrl_addr = reg_addr + SCR_MTIMER_CONTROL_OFFSET;
+		scr_mt_data.mtimectrl_size = SCR_MTIMER_CONTROL_SIZE;
+		scr_mt_data.mtimediv_addr = reg_addr + SCR_MTIMER_DIVIDER_OFFSET;
+		scr_mt_data.mtimediv_size = SCR_MTIMER_DIVIDER_SIZE;
+	}
 
 	rc = fdt_parse_timebase_frequency(fdt, &scr_mt_data.mtime_freq);
 	if (rc)
@@ -103,7 +145,7 @@ static int fdt_scr_cold_timer_init(const void *fdt, int nodeoff,
 	if (rc)
 		return rc;
 
-	rc = fdt_parse_clock_frequency(fdt, nodeoff, &clock_freq);
+	rc = fdt_parse_clock_frequency(fdt, nodeoff, &clock_freq, match);
 	if (rc)
 		return rc;
 
@@ -114,8 +156,13 @@ static int fdt_scr_cold_timer_init(const void *fdt, int nodeoff,
 	return 0;
 }
 
+static const struct scr_mtimer_quirks scr_aclint_mtimer_quirks = {
+	.is_aclint		= true,
+};
+
 static const struct fdt_match scr_mtimer_match[] = {
 	{ .compatible = "syntacore,mtimer" },
+	{ .compatible = "syntacore,aclint-mtimer", .data = &scr_aclint_mtimer_quirks },
 	{ },
 };
 

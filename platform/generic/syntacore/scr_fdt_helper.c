@@ -140,7 +140,14 @@ int scr_fdt_patch_uart_clk(void *fdt, unsigned long uart_clk)
 
 int scr_fdt_patch_mtimer_clk(void *fdt, unsigned long mtimer_clk)
 {
-	return node_property_patch_by_compatible_u32(fdt, mtimer_clk, "syntacore,mtimer", "clock-frequency");
+	int offset;
+
+	offset = scr_fdt_get_mtimer_node_offset(fdt);
+	if (offset >= 0) {
+		return fdt_setprop_inplace_u32(fdt, offset, "clock-frequency", mtimer_clk);
+	}
+
+	return SBI_ENOENT;
 }
 
 int scr_fdt_patch_build_id_str(void *fdt, char *build_id)
@@ -176,14 +183,32 @@ void scr_fdt_patch_cpu_frequency(void *fdt, int (*get_hart_clk)(unsigned long ha
 	}
 }
 
+int scr_fdt_get_mtimer_node_offset(const void *fdt)
+{
+	int offset;
+
+	offset = (fdt_node_offset_by_compatible(fdt, -1, "syntacore,mtimer"));
+	if (offset >= 0)
+		return offset;
+
+	offset = (fdt_node_offset_by_compatible(fdt, -1, "syntacore,aclint-mtimer"));
+	if (offset >= 0)
+		return offset;
+
+	return SBI_ENOENT;
+}
+
 int scr_fdt_check_mtimer_scr_external(const void *fdt)
 {
-	int offset = fdt_node_offset_by_compatible(fdt, -1, "syntacore,mtimer");
+	int offset;
 
-	if(offset < 0 || !fdt_getprop(fdt, offset, "scr,timsrc-external", NULL))
-		return SBI_ENOENT;
+	offset = scr_fdt_get_mtimer_node_offset(fdt);
+	if (offset >= 0) {
+		if ((offset >= 0) && fdt_getprop(fdt, offset, "scr,timsrc-external", NULL))
+			return SBI_OK;
+	}
 
-	return SBI_OK;
+	return SBI_ENOENT;
 }
 
 void scr_fdt_detect_swpw(void *fdt)

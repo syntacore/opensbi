@@ -512,7 +512,8 @@ static int syntacore_scr_final_init(bool cold_boot)
 		fdt_fixups(fdt);
 		fdt_domain_fixup(fdt);
 
-		scr_mtimer_print_info();
+		if (scr_check_mtimer())
+			scr_mtimer_print_info();
 		scr_l1c_info();
 		scr_l2c_info();
 		if (scr_l3_platform) {

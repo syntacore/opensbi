@@ -48,6 +48,7 @@ int scr_fdt_patch_uart_clk(void *fdt, unsigned long uart_clk);
 int scr_fdt_patch_mtimer_clk(void *fdt, unsigned long mtimer_clk);
 int scr_fdt_patch_build_id_str(void *fdt, char *build_id);
 void scr_fdt_patch_cpu_frequency(void *fdt, int (*get_hart_clk)(unsigned long hartid, unsigned long *hart_clk));
+int scr_fdt_get_mtimer_node_offset(const void *fdt);
 int scr_fdt_check_mtimer_scr_external(const void *fdt);
 void scr_fdt_detect_swpw(void *fdt);
 const struct fdt_match *scr_fdt_find_cache(const void *fdt,

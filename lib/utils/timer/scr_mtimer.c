@@ -33,6 +33,7 @@
 
 static int scr_clock_source;
 struct scr_mtimer_data scr_mt_data;
+static int scr_mtimer_initialized = 0;
 
 static u64 mtimer_time_rd64(void *addr)
 {
@@ -81,12 +82,40 @@ static void scr_mtimer_event_stop(void)
 	mtimer_time_wr64(-1ULL, (void *)scr_mt_data.mtimecmp_addr);
 }
 
+static void scr_aclint_mtimer_event_start(u64 next_event)
+{
+	u32 target_hart = current_hartid();
+
+	/* Program MTIMER Time Compare for current hartid */
+	mtimer_time_wr64(next_event, (void *)(scr_mt_data.mtimecmp_addr + (8 * target_hart)));
+}
+
+static void scr_aclint_mtimer_event_stop(void)
+{
+	u32 target_hart = current_hartid();
+
+	/* Clear MTIMER Time Compare for current hartid */
+	mtimer_time_wr64(-1ULL, (void *)(scr_mt_data.mtimecmp_addr + (8 * target_hart)));
+}
+
 static struct sbi_timer_device scr_mtimer = {
 	.name = "syntacore-mtimer",
 	.timer_value = scr_mtimer_value,
 	.timer_event_start = scr_mtimer_event_start,
 	.timer_event_stop = scr_mtimer_event_stop
 };
+
+static struct sbi_timer_device scr_aclint_mtimer = {
+	.name = "syntacore-aclint-mtimer",
+	.timer_value = scr_mtimer_value,
+	.timer_event_start = scr_aclint_mtimer_event_start,
+	.timer_event_stop = scr_aclint_mtimer_event_stop
+};
+
+int scr_check_mtimer(void)
+{
+	return scr_mtimer_initialized;
+}
 
 void scr_mtimer_set_clocksource(int clock_source)
 {
@@ -103,12 +132,13 @@ void scr_mtimer_print_info(void)
 	struct scr_mtimer_data *mt = &scr_mt_data;
 	u32 val;
 
-	val = readl_relaxed((void *)mt->reg_base + SCR_MTIMER_CONTROL_OFFSET);
+	val = readl_relaxed((void *)mt->mtimectrl_addr);
 	sbi_printf("scr mtimer: SCR_MTIMER_CONTROL : 0x%x\n", val);
-	val = readl_relaxed((void *)mt->reg_base + SCR_MTIMER_DIVIDER_OFFSET);
+	val = readl_relaxed((void *)mt->mtimediv_addr);
 	sbi_printf("scr mtimer: SCR_MTIMER_DIVIDER : %u\n", val);
 	sbi_printf("scr mtimer: source clock frequency: %lu\r\n", mt->source_freq);
 	sbi_printf("scr mtimer: timebase frequency: %lu\r\n", mt->mtime_freq);
+	sbi_printf("scr_mtimer: source clock: %s\r\n", scr_mtimer_get_clocksource() ? "external" : "internal");
 }
 
 static int scr_div_init(const struct scr_mtimer_data *mt)
@@ -125,7 +155,7 @@ static int scr_div_init(const struct scr_mtimer_data *mt)
 	mtimer_clock_div &= (1 << 10) - 1;
 
 	/** disable MTIMER, set Core Clock source */
-	writel_relaxed(0, (void *)mt->reg_base + SCR_MTIMER_CONTROL_OFFSET);
+	writel_relaxed(0, (void *)mt->mtimectrl_addr);
 	/* workaround for mtime != 0 on reset */
 #if __riscv_xlen == 32
 	writel(0UL, (void *)mt->mtime_addr);
@@ -134,9 +164,9 @@ static int scr_div_init(const struct scr_mtimer_data *mt)
 	writeq(0ULL, (void *)mt->mtime_addr);
 #endif
 	/** setup divider */
-	writel(mtimer_clock_div, (void *)mt->reg_base + SCR_MTIMER_DIVIDER_OFFSET);
+	writel(mtimer_clock_div, (void *)mt->mtimediv_addr);
 	/** enable MTIMER */
-	writel_relaxed(SCR_MTIMER_ENABLE | scr_clock_source, (void *)mt->reg_base + SCR_MTIMER_CONTROL_OFFSET);
+	writel_relaxed(SCR_MTIMER_ENABLE | scr_clock_source, (void *)mt->mtimectrl_addr);
 
 	return 0;
 }
@@ -152,8 +182,15 @@ int scr_cold_timer_init(unsigned long clock_freq)
 	if (rc)
 		return rc;
 
-	scr_mtimer.timer_freq = scr_mt_data.mtime_freq;
-	sbi_timer_set_device(&scr_mtimer);
+	if (scr_mt_data.is_aclint) {
+		scr_aclint_mtimer.timer_freq = scr_mt_data.mtime_freq;
+		sbi_timer_set_device(&scr_aclint_mtimer);
+	} else {
+		scr_mtimer.timer_freq = scr_mt_data.mtime_freq;
+		sbi_timer_set_device(&scr_mtimer);
+	}
+
+	scr_mtimer_initialized = 1;
 
 	return 0;
 }

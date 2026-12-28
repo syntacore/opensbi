@@ -28,7 +28,9 @@
 #define __TIMER_SCR_H__
 
 #define SCR_MTIMER_CONTROL_OFFSET	0x00
+#define SCR_MTIMER_CONTROL_SIZE		0x04
 #define SCR_MTIMER_DIVIDER_OFFSET	0x04
+#define SCR_MTIMER_DIVIDER_SIZE		0x04
 #define SCR_MTIMER_TIME_OFFSET		0x08
 #define SCR_MTIMER_TIME_SIZE		0x08
 #define SCR_MTIMER_TIMECMP_OFFSET	0x10
@@ -49,9 +51,15 @@ struct scr_mtimer_data {
 	unsigned long mtime_size;
 	unsigned long mtimecmp_addr;
 	unsigned long mtimecmp_size;
+	unsigned long mtimectrl_addr;
+	unsigned long mtimectrl_size;
+	unsigned long mtimediv_addr;
+	unsigned long mtimediv_size;
 	unsigned long divider;
+	bool is_aclint;
 };
 
+int scr_check_mtimer(void);
 void scr_mtimer_set_clocksource(int clock_source);
 int scr_mtimer_get_clocksource(void);
 int scr_cold_timer_init(unsigned long clock_freq);

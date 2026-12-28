@@ -196,6 +196,27 @@ external):
 };
 ```
 
+Syntacore aclint-mtimer (replaces Syntacore mtimer, can contain "scr,timsrc-external"
+option if clock source is external):
+```
+/{
+	soc {
+		cluster_bus: cluster_bus {
+			...
+			mtimer: timer@0xfffffffc004000 {
+				compatible = "syntacore,aclint-mtimer";
+				reg = <0xffffff 0xfc004000 0xbff8>,
+						<0xffffff 0xfc00bff8 0x8>,
+						<0xffffff 0xfc010000 0x4>,
+						<0xffffff 0xfc010004 0x4>;
+				reg-names = "mtimecmp", "mtime", "mtimectrl", "mtimediv";
+				FOREACH_CPU_INTERRUPTS_EXTENDED(7);
+			};
+		};
+	};
+};
+```
+
 Hardware info (here syntacore,struct-addr is an address where hardware
 settings are placed):
 ```
